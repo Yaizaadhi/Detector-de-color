@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Detector de color predominante</title>
+  <style>
+    /* Material-like minimal UI, black background, all UI in white */
+    :root{
+      --bg: #000;
+      --fg: #fff;
+      --card-bg: rgba(255,255,255,0.04);
+      --accent-radius: 12px;
+      --gap: 1rem;
+      --shadow: 0 6px 18px rgba(0,0,0,0.6);
+    }
+    html,body{height:100%;}
+    body{
+      margin:0;
+      font-family: Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
+      background:var(--bg);
+      color:var(--fg);
+      -webkit-font-smoothing:antialiased;
+      -moz-osx-font-smoothing:grayscale;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      padding:2rem;
+      box-sizing:border-box;
+    }
+
+    .container{
+      width:100%;
+      max-width:980px;
+      display:grid;
+      grid-template-columns: 1fr 360px;
+      gap:var(--gap);
+    }
+
+    @media (max-width:880px){
+      .container{grid-template-columns:1fr;}
+    }
+
+    .card{
+      background:var(--card-bg);
+      border-radius:var(--accent-radius);
+      padding:1.25rem;
+      box-shadow:var(--shadow);
+      border:1px solid rgba(255,255,255,0.06);
+    }
+
+    h1{margin:0 0 0.5rem 0;font-size:1.25rem;}
+    p.lead{margin:0 0 1rem 0;opacity:0.85;font-size:0.95rem}
+
+    .controls{display:flex;flex-direction:column;gap:0.75rem}
+    label{font-size:0.86rem;opacity:0.95}
+
+    input[type=file], input[type=url], input[type=text]{
+      width:100%;
+      background:transparent;
+      color:var(--fg);
+      border:1px dashed rgba(255,255,255,0.08);
+      padding:0.6rem 0.75rem;
+      border-radius:8px;
+      outline:none;
+      font-size:0.95rem;
+    }
+
+    .row{display:flex;gap:0.5rem}
+    .row .flex{flex:1}
+
+    button{
+      appearance:none;
+      border:0;
+      background:transparent;
+      color:var(--fg);
+      padding:0.65rem 0.9rem;
+      border-radius:10px;
+      cursor:pointer;
+      font-weight:600;
+      letter-spacing:0.2px;
+      box-shadow:0 2px 6px rgba(255,255,255,0.03) inset;
+      transition:transform .12s ease, background .12s ease;
+      border:1px solid rgba(255,255,255,0.08);
+    }
+    button.primary{
+      background:linear-gradient(180deg, rgba(255,255,255,0.06), rgba(255,255,255,0.02));
+    }
+    button:active{transform:translateY(1px) scale(0.998)}
+
+    .preview{
+      display:flex;flex-direction:column;align-items:center;gap:0.75rem;
+      justify-content:center;
+      min-height:240px;
+      border-radius:10px;
+      overflow:hidden;
+      border:1px solid rgba(255,255,255,0.04);
+      background:linear-gradient(180deg, rgba(255,255,255,0.01), transparent);
+    }
+
+    canvas#hiddenCanvas{display:none}
+    img#previewImg{max-width:100%;height:auto;display:block;border-radius:8px}
+
+    .result{
+      display:grid;grid-template-columns:1fr;gap:0.6rem;
+    }
+
+    .color-chip{
+      height:84px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-weight:700;
+      color:var(--bg); /* text over color chip will be black by default — we'll override when chip is dark */
+      border:1px solid rgba(255,255,255,0.06);
+    }
+
+    .meta{display:grid;grid-template-columns:1fr 1fr;gap:0.5rem}
+    .meta .item{padding:0.6rem;border-radius:8px;background:rgba(255,255,255,0.02);font-size:0.92rem;border:1px solid rgba(255,255,255,0.03)}
+
+    footer.small{margin-top:.5rem;font-size:0.78rem;color:rgba(255,255,255,0.6)}
+
+    .topbar{display:flex;gap:0.6rem;align-items:center;justify-content:space-between;margin-bottom:1rem}
+    .actions{display:flex;gap:0.5rem}
+
+    /* subtle divider */
+    .divider{height:1px;background:rgba(255,255,255,0.04);margin:0.75rem 0;border-radius:1px}
+
+    /* helper to ensure text on chip is readable */
+    .chip-text-light{color:rgba(255,255,255,0.95)}
+    .chip-text-dark{color:var(--bg)}
+
+    .small-muted{font-size:0.82rem;opacity:0.8}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <div class="topbar">
+        <div>
+          <h1>Detector de color predominante</h1>
+          <p class="lead">Sube una imagen o pega la URL. Al enviar, el sistema analizará la imagen y devolverá el color predominante en distintos formatos.</p>
+        </div>
+        <div class="actions">
+          <button id="resetBtn" title="Restablecer">RESET</button>
+        </div>
+      </div>
+
+      <div class="controls">
+        <div>
+          <label for="fileInput">Subir imagen desde tu equipo</label>
+          <input id="fileInput" type="file" accept="image/*">
+        </div>
+
+        <div>
+          <label for="urlInput">O usar URL pública de la imagen</label>
+          <div class="row">
+            <input id="urlInput" class="flex" type="url" placeholder="https://ejemplo.com/imagen.jpg">
+            <button id="loadUrlBtn">Cargar</button>
+          </div>
+        </div>
+
+        <div class="row">
+          <button id="analyzeBtn" class="primary">Enviar y procesar</button>
+          <button id="sampleBtn">Cargar ejemplo</button>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="small-muted">Consejos: Imágenes con buena iluminación y contraste producen resultados más precisos. Se omiten píxeles transparentes y totalmente negros/ blancos extremos para mejor precisión.</div>
+      </div>
+
+      <div style="margin-top:1rem;">
+        <div class="preview" id="previewWrap">
+          <img id="previewImg" alt="Vista previa" src="" style="display:none">
+          <div id="placeholder" class="small-muted">No hay imagen cargada</div>
+        </div>
+      </div>
+
+      <canvas id="hiddenCanvas"></canvas>
+    </div>
+
+    <aside class="card">
+      <h2 style="margin-top:0;margin-bottom:0.5rem;font-size:1rem">Resultado</h2>
+      <div id="resultArea" class="result">
+        <div class="color-chip" id="colorChip">—</div>
+        <div class="meta" style="margin-top:6px">
+          <div class="item">HEX: <strong id="hexOut">—</strong></div>
+          <div class="item">RGB: <strong id="rgbOut">—</strong></div>
+          <div class="item">CMYK: <strong id="cmykOut">—</strong></div>
+          <div class="item">HSB: <strong id="hsbOut">—</strong></div>
+        </div>
+      </div>
+      <div class="divider"></div>
+      <div class="small-muted">Interfaz: Material-like, fondo negro y elementos en blanco para resaltar el color detectado.</div>
+      <footer class="small">Hecho con ❤️ — Muestra el color predominante aproximado.</footer>
+    </aside>
+  </div>
+
+  <script>
+    // Helpers: conversions
+    function rgbToHex(r,g,b){
+      const toHex = n => n.toString(16).padStart(2,'0');
+      return `#${toHex(r)}${toHex(g)}${toHex(b)}`.toUpperCase();
+    }
+    function rgbToCmyk(r,g,b){
+      // r,g,b in 0..255
+      if (r===0 && g===0 && b===0) return [0,0,0,1];
+      let rr=r/255, gg=g/255, bb=b/255;
+      let k = 1 - Math.max(rr,gg,bb);
+      let c = (1-rr - k) / (1 - k) || 0;
+      let m = (1-gg - k) / (1 - k) || 0;
+      let y = (1-bb - k) / (1 - k) || 0;
+      return [c,m,y,k];
+    }
+    function rgbToHsb(r,g,b){
+      // returns [h,s,b] with h in 0..360, s,b in 0..100
+      let rr=r/255, gg=g/255, bb=b/255;
+      let max = Math.max(rr,gg,bb), min = Math.min(rr,gg,bb);
+      let delta = max-min;
+      let h=0;
+      if(delta!==0){
+        if(max===rr) h = 60 * (((gg-bb)/delta) % 6);
+        else if(max===gg) h = 60 * (((bb-rr)/delta) + 2);
+        else h = 60 * (((rr-gg)/delta) + 4);
+      }
+      if(h<0) h+=360;
+      let s = max === 0 ? 0 : (delta / max);
+      let v = max;
+      return [Math.round(h), Math.round(s*100), Math.round(v*100)];
+    }
+
+    // color analysis: quantize by reducing color resolution and counting frequency
+    function getDominantColor(image, options={resize:120, ignoreThresholds:true}){
+      // image: HTMLImageElement or Canvas
+      const resize = options.resize||100;
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      canvas.width = resize;
+      canvas.height = resize;
+      // draw image in cover-ish way
+      const iw = image.naturalWidth || image.width;
+      const ih = image.naturalHeight || image.height;
+      // cover fit
+      let sx=0, sy=0, sW=iw, sH=ih;
+      // scale preserving aspect to fill
+      const imgRatio = iw/ih;
+      const boxRatio = canvas.width/canvas.height;
+      if(imgRatio > boxRatio){
+        // image wider: crop sides
+        sW = ih * boxRatio;
+        sx = (iw - sW)/2;
+      } else {
+        // taller: crop top/bottom
+        sH = iw / boxRatio;
+        sy = (ih - sH)/2;
+      }
+      ctx.drawImage(image, sx, sy, sW, sH, 0,0, canvas.width, canvas.height);
+      const data = ctx.getImageData(0,0,canvas.width,canvas.height).data;
+
+      // build histogram with quantization
+      const counts = new Map();
+      for(let i=0;i<data.length;i+=4){
+        const a = data[i+3];
+        if(a===0) continue; // transparent
+        let r = data[i], g = data[i+1], b = data[i+2];
+        // optionally ignore near-white/black pixels to avoid bias
+        if(options.ignoreThresholds){
+          if(r>245 && g>245 && b>245) continue; // white-ish
+          if(r<10 && g<10 && b<10) continue; // black-ish
+        }
+        // quantize to 5 bits per channel -> 32 levels
+        const qr = r >> 3;
+        const qg = g >> 3;
+        const qb = b >> 3;
+        const key = (qr<<10) | (qg<<5) | qb;
+        const prev = counts.get(key) || 0;
+        counts.set(key, prev+1);
+      }
+      if(counts.size===0){
+        // fallback: use unquantized average
+        let sumR=0,sumG=0,sumB=0,cnt=0;
+        for(let i=0;i<data.length;i+=4){
+          const a=data[i+3]; if(a===0) continue;
+          sumR+=data[i]; sumG+=data[i+1]; sumB+=data[i+2]; cnt++;
+        }
+        if(cnt===0) return null;
+        return [Math.round(sumR/cnt), Math.round(sumG/cnt), Math.round(sumB/cnt)];
+      }
+      // find max bucket
+      let topKey=null, topCount=0;
+      for(const [k,v] of counts.entries()){
+        if(v>topCount){ topCount=v; topKey=k; }
+      }
+      // derive approximate color from bucket center
+      const qb = topKey & 31;
+      const qg = (topKey >> 5) & 31;
+      const qr = (topKey >> 10) & 31;
+      // convert back to 0..255 by using center of bucket
+      const r = Math.round((qr * 8) + 4);
+      const g = Math.round((qg * 8) + 4);
+      const b = Math.round((qb * 8) + 4);
+      return [r,g,b];
+    }
+
+    // DOM bindings
+    const fileInput = document.getElementById('fileInput');
+    const urlInput = document.getElementById('urlInput');
+    const loadUrlBtn = document.getElementById('loadUrlBtn');
+    const analyzeBtn = document.getElementById('analyzeBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const sampleBtn = document.getElementById('sampleBtn');
+
+    const previewImg = document.getElementById('previewImg');
+    const placeholder = document.getElementById('placeholder');
+
+    const colorChip = document.getElementById('colorChip');
+    const hexOut = document.getElementById('hexOut');
+    const rgbOut = document.getElementById('rgbOut');
+    const cmykOut = document.getElementById('cmykOut');
+    const hsbOut = document.getElementById('hsbOut');
+
+    let currentImage = null;
+
+    function resetAll(){
+      fileInput.value = '';
+      urlInput.value = '';
+      previewImg.src = '';
+      previewImg.style.display='none';
+      placeholder.style.display='block';
+      currentImage = null;
+      hexOut.textContent = '—';
+      rgbOut.textContent = '—';
+      cmykOut.textContent = '—';
+      hsbOut.textContent = '—';
+      colorChip.textContent = '—';
+      colorChip.style.background = 'transparent';
+      colorChip.classList.remove('chip-text-light','chip-text-dark');
+    }
+    resetBtn.addEventListener('click', resetAll);
+
+    fileInput.addEventListener('change', (e)=>{
+      const f = e.target.files && e.target.files[0];
+      if(!f) return;
+      const url = URL.createObjectURL(f);
+      loadImageFromSrc(url).then(img=>{ currentImage = img; showPreview(img); });
+    });
+
+    loadUrlBtn.addEventListener('click', async ()=>{
+      const url = urlInput.value.trim();
+      if(!url) return alert('Pega una URL válida de imagen.');
+      try{
+        const img = await loadImageFromSrc(url);
+        currentImage = img; showPreview(img);
+      }catch(err){
+        alert('No se pudo cargar la imagen desde la URL. Revisa que sea pública y permita CORS.');
+      }
+    });
+
+    sampleBtn.addEventListener('click', async ()=>{
+      // small public sample (cross-origin may block if server doesn't allow CORS). We'll use a data URL fallback image (a simple gradient) to guarantee it works offline.
+      const data = 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='800' height='500'><rect width='100%' height='100%' fill='#1e88e5'/><circle cx='200' cy='250' r='160' fill='#ffb300'/><rect x='420' y='90' width='300' height='320' fill='#43a047' rx='30'/></svg>`);
+      const img = await loadImageFromSrc(data);
+      currentImage = img; showPreview(img);
+    });
+
+    analyzeBtn.addEventListener('click', ()=>{
+      if(!currentImage) return alert('No hay imagen cargada.');
+      const rgb = getDominantColor(currentImage, {resize:160, ignoreThresholds:true});
+      if(!rgb) return alert('No fue posible analizar la imagen.');
+      const [r,g,b] = rgb;
+      const hex = rgbToHex(r,g,b);
+      const hsb = rgbToHsb(r,g,b);
+      const cmyk = rgbToCmyk(r,g,b);
+
+      hexOut.textContent = hex;
+      rgbOut.textContent = `${r}, ${g}, ${b}`;
+      cmykOut.textContent = `${(cmyk[0]*100).toFixed(1)}%, ${(cmyk[1]*100).toFixed(1)}%, ${(cmyk[2]*100).toFixed(1)}%, ${(cmyk[3]*100).toFixed(1)}%`;
+      hsbOut.textContent = `${hsb[0]}°, ${hsb[1]}%, ${hsb[2]}%`;
+
+      colorChip.textContent = hex;
+      colorChip.style.background = hex;
+      // choose text color based on luminance
+      const lum = (0.2126*r + 0.7152*g + 0.0722*b)/255;
+      if(lum < 0.55) { colorChip.classList.add('chip-text-light'); colorChip.classList.remove('chip-text-dark'); }
+      else { colorChip.classList.add('chip-text-dark'); colorChip.classList.remove('chip-text-light'); }
+    });
+
+    function loadImageFromSrc(src){
+      return new Promise((resolve,reject)=>{
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = ()=>resolve(img);
+        img.onerror = (e)=>reject(e);
+        img.src = src;
+      });
+    }
+
+    function showPreview(img){
+      previewImg.src = img.src;
+      previewImg.style.display = 'block';
+      placeholder.style.display = 'none';
+    }
+
+    // initial reset
+    resetAll();
+  </script>
+</body>
+</html>
